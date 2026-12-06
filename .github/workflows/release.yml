@@ -1,0 +1,70 @@
+name: Release Dual-Flavor APKs
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run dual-flavor unit tests and build APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew testStandardDebugUnitTest testEinkDebugUnitTest assembleStandardDebug assembleEinkDebug --no-daemon
+
+      - name: Prepare release APK assets
+        id: prep
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          mkdir -p release-assets
+          cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "release-assets/LEcrit-standard-${TAG}.apk"
+          cp app/build/outputs/apk/eink/debug/app-eink-debug.apk "release-assets/LEcrit-eink-${TAG}.apk"
+          ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.apk --clobber
+          else
+            cat > release-notes.md <<EOF
+## L'Écrit ${TAG} 双版本安装包
+
+- **LEcrit-standard-${TAG}.apk**：标准纸书风版（Editorial Paper）
+- **LEcrit-eink-${TAG}.apk**：墨水屏高对比度极简版（E-Ink Monochrome，支持实体键/热区翻页与一键全刷）
+
+### 核心特性
+- 15 个内置法语 RSS/Atom 订阅源 + 原网页全文提取
+- 16 万词条预构建只读 SQLite 离线词库 + 有道法汉在线兜底
+- 可选 DeepSeek API 原句译析与语法拆解
+- CEFR 难度分级与基于阅读回执的个性化推荐排序
+- 离线历史记录、收藏夹与冷启动自动定位上次阅读位置
+EOF
+            gh release create "$TAG" release-assets/*.apk --title "L'Écrit ${TAG}" --notes-file release-notes.md
+          fi
