@@ -37,8 +37,16 @@ jobs:
 
       - name: Prepare release APK assets
         id: prep
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="${INPUT_TAG:-v1.0.0}"
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir -p release-assets
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "release-assets/LEcrit-standard-${TAG}.apk"
@@ -53,18 +61,18 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/*.apk --clobber
           else
-            cat > release-notes.md <<EOF
-## L'Écrit ${TAG} 双版本安装包
-
-- **LEcrit-standard-${TAG}.apk**：标准纸书风版（Editorial Paper）
-- **LEcrit-eink-${TAG}.apk**：墨水屏高对比度极简版（E-Ink Monochrome，支持实体键/热区翻页与一键全刷）
-
-### 核心特性
-- 15 个内置法语 RSS/Atom 订阅源 + 原网页全文提取
-- 16 万词条预构建只读 SQLite 离线词库 + 有道法汉在线兜底
-- 可选 DeepSeek API 原句译析与语法拆解
-- CEFR 难度分级与基于阅读回执的个性化推荐排序
-- 离线历史记录、收藏夹与冷启动自动定位上次阅读位置
-EOF
+            printf '%s\n' \
+              "## L'Écrit ${TAG} 双版本安装包" \
+              "" \
+              "- **LEcrit-standard-${TAG}.apk**：标准纸书风版（Editorial Paper）" \
+              "- **LEcrit-eink-${TAG}.apk**：墨水屏高对比度极简版（E-Ink Monochrome，支持实体键/热区翻页与一键全刷）" \
+              "" \
+              "### 核心特性" \
+              "- 15 个内置法语 RSS/Atom 订阅源 + 原网页全文提取" \
+              "- 16 万词条预构建只读 SQLite 离线词库 + 有道法汉在线兜底" \
+              "- 可选 DeepSeek API 原句译析与语法拆解" \
+              "- CEFR 难度分级与基于阅读回执的个性化推荐排序" \
+              "- 离线历史记录、收藏夹与冷启动自动定位上次阅读位置" \
+              > release-notes.md
             gh release create "$TAG" release-assets/*.apk --title "L'Écrit ${TAG}" --notes-file release-notes.md
           fi
